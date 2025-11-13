@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>emotional_detective - by Isaac</title>
+
+  <!-- Fonts & Styles -->
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../static/style.css">
+</head>
+<body>
+  <div class="wrapper">
+    <!-- Header -->
+    <header class="app-header">
+      <h1>emotional_detective</h1>
+      <p>Uncover emotions through AI-powered insight</p>
+      <div class="credit">Created by Isaac</div>
+    </header>
+
+    <main>
+      <!-- Navigation Tabs -->
+      <nav class="tab-navigation">
+        <button class="tab-button active" data-tab="upload">Upload Image</button>
+        <button class="tab-button" data-tab="webcam">Live Webcam</button>
+      </nav>
+
+      <!-- Upload Section -->
+      <section id="upload" class="tab-section active">
+        <form id="upload-form" enctype="multipart/form-data">
+          <input type="text" id="name-upload" placeholder="Enter your name" required />
+
+          <div class="file-picker">
+            <input type="file" id="image" accept="image/*" required />
+            <label for="image" id="file-label">Choose Image</label>
+          </div>
+
+          <button type="submit" id="analyze-upload">Analyze Emotion</button>
+        </form>
+        <div id="upload-loading" class="loading hidden">Analyzing your image...</div>
+      </section>
+
+      <!-- Webcam Section -->
+      <section id="webcam" class="tab-section">
+        <input type="text" id="name-webcam" placeholder="Enter your name" required />
+
+        <div class="camera-wrapper">
+          <video id="video" autoplay playsinline></video>
+          <canvas id="canvas" width="48" height="48" hidden></canvas>
+        </div>
+
+        <button id="capture">Capture & Analyze</button>
+        <div id="webcam-loading" class="loading hidden">Processing capture...</div>
+      </section>
+
+      <!-- Results Section -->
+      <section id="result" class="result hidden">
+        <h2>Detected Emotion</h2>
+        <img id="result-img" alt="Captured Result" />
+        <div class="emotion-data">
+          <p><strong>Name:</strong> <span id="result-name"></span></p>
+          <p><strong>Emotion:</strong> <span id="emotion" class="emotion-tag"></span></p>
+          <p><strong>Confidence:</strong> <span id="confidence"></span>%</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- JavaScript -->
+  <script>
+    // Tab navigation logic
+    const tabButtons = document.querySelectorAll('.tab-button');
+    const tabSections = document.querySelectorAll('.tab-section');
+
+    tabButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        tabButtons.forEach(b => b.classList.remove('active'));
+        tabSections.forEach(s => s.classList.remove('active'));
+        document.getElementById(btn.dataset.tab).classList.add('active');
+        btn.classList.add('active');
+        document.getElementById('result').classList.add('hidden');
+
+        if (btn.dataset.tab === 'webcam') startWebcam();
+        else stopWebcam();
+      });
+    });
+
+    // File label update
+    document.getElementById('image').addEventListener('change', e => {
+      const file = e.target.files[0];
+      document.getElementById('file-label').textContent = file ? file.name : 'Choose Image';
+    });
+
+    // Upload handling
+    document.getElementById('upload-form').onsubmit = async e => {
+      e.preventDefault();
+
+      const name = document.getElementById('name-upload').value.trim();
+      const imageFile = document.getElementById('image').files[0];
+      if (!name || !imageFile) return alert('Please complete all fields.');
+
+      const formData = new FormData();
+      formData.append('name', name);
+      formData.append('image', imageFile);
+
+      const button = document.getElementById('analyze-upload');
+      const loading = document.getElementById('upload-loading');
+      button.disabled = true;
+      button.textContent = 'Analyzing...';
+      loading.classList.remove('hidden');
+      document.getElementById('result').classList.add('hidden');
+
+      try {
+        const res = await fetch('/upload', { method: 'POST', body: formData });
+        const data = await res.json();
+        if (data.emotion) showResult(data, name);
+        else alert('No emotion detected. Try another image.');
+      } catch (err) {
+        console.error(err);
+        alert('Error analyzing image.');
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Analyze Emotion';
+        loading.classList.add('hidden');
+      }
+    };
+
+    // Webcam logic
+    let stream;
+
+    function startWebcam() {
+      if (stream) return;
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } })
+        .then(s => {
+          stream = s;
+          document.getElementById('video').srcObject = s;
+        })
+        .catch(err => {
+          alert('Camera access denied.');
+          console.error(err);
+        });
+    }
+
+    function stopWebcam() {
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+      }
+    }
+
+    document.getElementById('capture').onclick = async () => {
+      const name = document.getElementById('name-webcam').value.trim();
+      if (!name) return alert('Please enter your name.');
+      if (!stream) return alert('Camera not available.');
+
+      const canvas = document.getElementById('canvas');
+      const ctx = canvas.getContext('2d');
+      const video = document.getElementById('video');
+      ctx.drawImage(video, 0, 0, 48, 48);
+
+      const imageData = canvas.toDataURL('image/jpeg');
+      const button = document.getElementById('capture');
+      const loading = document.getElementById('webcam-loading');
+      button.disabled = true;
+      button.textContent = 'Processing...';
+      loading.classList.remove('hidden');
+      document.getElementById('result').classList.add('hidden');
+
+      try {
+        const res = await fetch('/webcam', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image: imageData, name })
+        });
+        const data = await res.json();
+        if (data.emotion) showResult(data, name);
+        else alert('Emotion not detected.');
+      } catch (err) {
+        console.error(err);
+        alert('Error processing capture.');
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Capture & Analyze';
+        loading.classList.add('hidden');
+      }
+    };
+
+    // Show result
+    function showResult(data, name) {
+      const result = document.getElementById('result');
+      result.classList.remove('hidden');
+      document.getElementById('result-img').src = '/' + data.image_url + '?t=' + Date.now();
+      document.getElementById('result-name').textContent = name;
+      document.getElementById('emotion').textContent = data.emotion;
+      document.getElementById('emotion').className = 'emotion-tag ' + data.emotion.toLowerCase();
+      document.getElementById('confidence').textContent = (data.confidence * 100).toFixed(1);
+      result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    // Stop webcam when leaving page
+    window.addEventListener('beforeunload', stopWebcam);
+  </script>
+</body>
+</html>
